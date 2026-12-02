@@ -323,10 +323,27 @@ fn a_burst_in_the_last_30_minutes_forecasts_100_percent_when_the_window_rate_res
     assert_eq!(
         forecast,
         Some(LimitForecast {
-            full_at_ms: utc_ms("2026-11-11T14:00:00Z"),
+            full_at_ms: utc_ms("2026-11-11T14:40:00Z"),
             basis: ForecastBasis::Recent,
         })
     );
+}
+
+#[test]
+fn a_reading_just_past_the_30_minute_mark_spreads_the_rise_over_the_real_time_since_the_earlier_one()
+ {
+    let limit = timed_limit("session", 13.0, "2026-12-03T00:00:00.081Z");
+
+    let forecast = forecast_with(
+        &limit,
+        "2026-12-02T19:51:02.170Z",
+        &[
+            session_point("2026-12-02T19:11:02.135Z", 2.0),
+            session_point("2026-12-02T19:21:02.244Z", 4.0),
+        ],
+    );
+
+    assert_eq!(forecast, None);
 }
 
 #[test]
@@ -370,7 +387,7 @@ fn there_is_no_recent_rate_until_30_minutes_of_the_window_have_passed() {
 
 #[test]
 fn a_reading_from_the_previous_window_counts_as_0_percent() {
-    let limit = timed_limit("session", 30.0, "2026-11-11T15:00:00Z");
+    let limit = timed_limit("session", 18.0, "2026-11-11T15:00:00Z");
 
     let forecast = forecast_with(
         &limit,
@@ -381,7 +398,7 @@ fn a_reading_from_the_previous_window_counts_as_0_percent() {
     assert_eq!(
         forecast,
         Some(LimitForecast {
-            full_at_ms: utc_ms("2026-11-11T11:50:00Z"),
+            full_at_ms: utc_ms("2026-11-11T13:42:13.333Z"),
             basis: ForecastBasis::Recent,
         })
     );

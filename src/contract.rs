@@ -693,7 +693,7 @@ pub struct LimitForecast {
     pub basis: ForecastBasis,
 }
 
-/// `window`: the average rate since the window started. `recent`: the last 30 minutes' rate, used for the 5-hour session limit when it fills sooner.
+/// `window`: the average rate since the window started. `recent`: the rate since the latest reading at least 30 minutes old, used for the 5-hour session limit when it fills sooner.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ForecastBasis {

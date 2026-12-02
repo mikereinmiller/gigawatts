@@ -375,7 +375,7 @@ fn a_burst_in_the_last_30_minutes_gives_a_forecast_at_the_recent_pace() {
     assert_eq!(
         limits.limits[0].forecast,
         Some(LimitForecast {
-            full_at_ms: fetched_at_ms + 40 * minute_ms,
+            full_at_ms: fetched_at_ms + 53 * minute_ms + 20_000,
             basis: ForecastBasis::Recent,
         })
     );
@@ -386,7 +386,7 @@ fn a_burst_in_the_last_30_minutes_gives_a_forecast_at_the_recent_pace() {
             account_label: built.accounts[0].account_label.clone(),
             limit: "Session".to_string(),
             state: AlertState::Filling,
-            at_ms: fetched_at_ms + 40 * minute_ms,
+            at_ms: fetched_at_ms + 53 * minute_ms + 20_000,
         }]
     );
 }

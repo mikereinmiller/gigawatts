@@ -229,7 +229,8 @@ fn recent_full_at(
     if rise <= 0.0 {
         return None;
     }
-    let left_ms = (100.0 - limit.percent) * RECENT_MS as f64 / rise;
+    let elapsed_ms = (fetched_at_ms - then.fetched_at_ms.max(pace.window_start_ms)) as f64;
+    let left_ms = (100.0 - limit.percent) * elapsed_ms / rise;
     Some(fetched_at_ms + left_ms.round() as i64)
 }
 
