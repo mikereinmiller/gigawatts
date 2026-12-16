@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use notify::event::{CreateKind, ModifyKind};
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -69,8 +70,11 @@ fn is_transcript(path: &Path) -> bool {
         .is_some_and(|extension| extension == "jsonl")
 }
 
+type FailedBelow = Arc<Mutex<Option<Vec<notify::Error>>>>;
+
 pub struct Watcher {
     inner: RecommendedWatcher,
+    failed_below: FailedBelow,
     watched: BTreeSet<PathBuf>,
     waiting: BTreeMap<PathBuf, PathBuf>,
 }
@@ -79,8 +83,16 @@ impl Watcher {
     pub fn new(
         handler: impl Fn(notify::Result<Event>) + Send + 'static,
     ) -> notify::Result<Watcher> {
+        let failed_below = FailedBelow::default();
+        let collecting = Arc::clone(&failed_below);
         Ok(Watcher {
-            inner: notify::recommended_watcher(handler)?,
+            inner: notify::recommended_watcher(move |event: notify::Result<Event>| {
+                match (event, collecting.lock().unwrap().as_mut()) {
+                    (Err(error), Some(failed)) => failed.push(error),
+                    (event, _) => handler(event),
+                }
+            })?,
+            failed_below,
             watched: BTreeSet::new(),
             waiting: BTreeMap::new(),
         })
@@ -88,7 +100,7 @@ impl Watcher {
 
     pub fn watch(&mut self, projects: &Path) -> notify::Result<()> {
         if projects.is_dir() && !self.watched.contains(projects) {
-            self.inner.watch(projects, RecursiveMode::Recursive)?;
+            self.watch_tree(projects)?;
             self.watched.insert(projects.to_path_buf());
         }
         let waiting_in = if projects.is_dir() {
@@ -119,6 +131,19 @@ impl Watcher {
         match before {
             Some(before) if !self.is_waiting_in(&before) => self.inner.unwatch(&before),
             _ => Ok(()),
+        }
+    }
+
+    // notify's watch succeeds even when a folder inside can't be watched. It sends that error to
+    // the event handler before it returns.
+    fn watch_tree(&mut self, projects: &Path) -> notify::Result<()> {
+        *self.failed_below.lock().unwrap() = Some(Vec::new());
+        let watched = self.inner.watch(projects, RecursiveMode::Recursive);
+        let failed_below = self.failed_below.lock().unwrap().take();
+        watched?;
+        match failed_below.into_iter().flatten().next() {
+            Some(error) => Err(error),
+            None => Ok(()),
         }
     }
 
