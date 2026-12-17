@@ -658,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "gigawatts"
-version = "0.1.71"
+version = "0.1.73"
 dependencies = [
  "clap",
  "insta",
