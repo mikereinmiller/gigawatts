@@ -478,6 +478,18 @@ fn render_facts(out: &mut String, facts: &RunFacts, cost_usd: f64) {
 const DAYS_PER_MONTH: f64 = 365.25 / 12.0;
 const MIN_MONTHLY_USD: f64 = 20.0;
 const MIN_TAKEAWAY_RUNS: u64 = 10;
+/// The current week is partial, so two full weeks without a run take three to show.
+const IDLE_WEEKS: usize = SIDE_WEEKS + 1;
+
+fn is_idle(row: &InsightRow) -> bool {
+    row.weeks.len() >= IDLE_WEEKS
+        && row
+            .weeks
+            .iter()
+            .rev()
+            .take(IDLE_WEEKS)
+            .all(|week| week.runs == 0 && week.cost_usd == 0.0)
+}
 
 fn monthly_usd(shift: &Shift, response: &InsightsResponse) -> f64 {
     let after_days = match response.weeks.iter().position(|week| *week == shift.week) {
@@ -577,6 +589,13 @@ fn row_takeaways(
         return vec![takeaway(
             "Too few runs to judge".into(),
             format!("Only {} run{plural} in these weeks.", row.runs),
+            None,
+        )];
+    }
+    if is_idle(row) {
+        return vec![takeaway(
+            "No runs in the last 2 weeks".into(),
+            "Nothing is at stake while it isn't running.".into(),
             None,
         )];
     }
@@ -786,12 +805,15 @@ fn change_events(response: &InsightsResponse) -> Vec<ChangeEvent> {
             if size < MIN_MONTHLY_USD {
                 continue;
             }
+            let reversed_on = reversal(row, subagent, shift, response);
+            if is_idle(row) && reversed_on.is_none() {
+                continue;
+            }
             let rising = shift.change > 0.0;
             let member = EventRow {
                 name: row.name.clone(),
                 subagent,
             };
-            let reversed_on = reversal(row, subagent, shift, response);
             let existing = groups.iter_mut().find(|(members, _, _)| {
                 members
                     .iter()
@@ -950,8 +972,9 @@ fn row_changes(row: &InsightRow, subagent: bool, response: &InsightsResponse) ->
         .shifts
         .iter()
         .filter(|shift| monthly_usd(shift, response) >= MIN_MONTHLY_USD)
-        .map(|shift| {
-            let reversed_on = reversal(row, subagent, shift, response);
+        .map(|shift| (shift, reversal(row, subagent, shift, response)))
+        .filter(|(_, reversed_on)| !is_idle(row) || reversed_on.is_some())
+        .map(|(shift, reversed_on)| {
             let effect = match (&reversed_on, shift.change < 0.0) {
                 (_, true) => ChangeEffect::Saving,
                 (Some(_), false) => ChangeEffect::Reversed,

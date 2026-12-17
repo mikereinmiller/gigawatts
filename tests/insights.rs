@@ -3,7 +3,7 @@ use std::fs;
 use gigawatts::accounts::Attribution;
 use gigawatts::contract::{
     ChangeEffect, InsightRow, InsightsResponse, LaunchFacts, RowTakeaways, RunFacts, Setting,
-    Shift, ShiftCause,
+    Shift, ShiftCause, WeekRuns,
 };
 use gigawatts::ingest::ingest_tree;
 use gigawatts::insights::{Mix, WeekSpend, find_shifts, query, render, takeaways};
@@ -1155,6 +1155,136 @@ fn a_row_with_fewer_than_ten_runs_is_too_thin_to_judge() {
     };
     assert_eq!(titles(row), ["Too few runs to judge"]);
     assert_eq!(row.to_save_usd, None);
+}
+
+fn with_weekly_runs(row: InsightRow, runs: [u64; 8]) -> InsightRow {
+    InsightRow {
+        weeks: labels(8)
+            .into_iter()
+            .zip(runs)
+            .map(|(week, runs)| WeekRuns {
+                week,
+                runs,
+                cost_usd: runs as f64,
+                cost_per_run_usd: (runs > 0).then_some(1.0),
+            })
+            .collect(),
+        ..row
+    }
+}
+
+#[test]
+fn a_row_with_no_runs_for_two_weeks_has_nothing_at_stake() {
+    let response = eight_weeks(
+        vec![
+            with_weekly_runs(
+                with_launches("retired", 2064.0),
+                [160, 160, 160, 160, 160, 0, 0, 0],
+            ),
+            with_weekly_runs(
+                with_launches("paused", 2064.0),
+                [160, 160, 160, 160, 0, 160, 0, 0],
+            ),
+        ],
+        Vec::new(),
+    );
+
+    let answer = takeaways(&response);
+    let printed = render(&response);
+
+    let [paused, retired] = answer.skills.as_slice() else {
+        panic!("{:?}", answer.skills);
+    };
+    assert_eq!(paused.name, "paused");
+    assert_eq!(paused.to_save_usd.map(f64::round), Some(1122.0));
+    assert_eq!(titles(retired), ["No runs in the last 2 weeks"]);
+    assert_eq!(retired.to_save_usd, None);
+    assert_eq!(printed.matches("At stake").count(), 1, "{printed}");
+}
+
+#[test]
+fn a_row_with_spend_but_no_runs_for_two_weeks_keeps_its_takeaways() {
+    let mut review = with_weekly_runs(
+        with_launches("review", 2064.0),
+        [160, 160, 160, 160, 160, 0, 0, 0],
+    );
+    review.weeks[5].cost_usd = 30.0;
+
+    assert_eq!(
+        skill_titles(review),
+        [
+            "1.8 code-reviewer launches a run",
+            "Repeat runs in the same session (42%)"
+        ]
+    );
+}
+
+#[test]
+fn an_idle_row_keeps_only_its_reversed_changes() {
+    let idle = |name, shifts| with_weekly_runs(shifted_row(name, shifts), [5, 5, 5, 5, 5, 0, 0, 0]);
+    let to_fable = || vec![cause(Setting::Model, OPUS, FABLE, false)];
+    let response = eight_weeks(
+        vec![
+            idle(
+                "risen",
+                vec![dated_shift("2026-10-19", 1.0, 3.0, 160, to_fable())],
+            ),
+            idle(
+                "trimmed",
+                vec![dated_shift("2026-10-19", 3.0, 1.0, 160, Vec::new())],
+            ),
+            idle(
+                "restored",
+                vec![
+                    dated_shift("2026-10-12", 1.0, 3.0, 160, Vec::new()),
+                    dated_shift("2026-10-26", 3.0, 1.0, 160, Vec::new()),
+                ],
+            ),
+            with_weekly_runs(
+                shifted_row(
+                    "review",
+                    vec![dated_shift("2026-10-19", 1.0, 2.0, 60, to_fable())],
+                ),
+                [5; 8],
+            ),
+        ],
+        Vec::new(),
+    );
+
+    let answer = takeaways(&response);
+    let printed = render(&response);
+
+    let changes = |name: &str| {
+        let row = answer.skills.iter().find(|row| row.name == name).unwrap();
+        row.changes
+            .iter()
+            .map(|change| (change.week.as_str(), change.effect))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(changes("risen"), []);
+    assert_eq!(changes("trimmed"), []);
+    assert_eq!(
+        changes("restored"),
+        [("2026-10-12", ChangeEffect::Reversed)]
+    );
+    assert_eq!(changes("review"), [("2026-10-19", ChangeEffect::Costing)]);
+    let events: Vec<_> = answer
+        .events
+        .iter()
+        .map(|event| {
+            let names: Vec<&str> = event.rows.iter().map(|row| row.name.as_str()).collect();
+            (event.effect, names, event.monthly_usd.round())
+        })
+        .collect();
+    assert_eq!(
+        events,
+        [
+            (ChangeEffect::Costing, vec!["review"], 130.0),
+            (ChangeEffect::Reversed, vec!["restored"], 696.0),
+        ]
+    );
+    assert_eq!(printed.matches(", costing ").count(), 1, "{printed}");
+    assert_eq!(printed.matches(", saving ").count(), 0, "{printed}");
 }
 
 type EventSummary<'a> = (

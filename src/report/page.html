@@ -2565,7 +2565,7 @@ function eventRow(event, ordered) {
 
 function changeRows(card, events, ordered) {
   if (!events.length) {
-    card.append(element('p', 'No change in cost per run of 30% or more in the last 8 weeks.', 'note'));
+    card.append(element('p', 'No change in cost per run of 30% or more in the last 8 weeks for a skill or subagent you still use.', 'note'));
     return;
   }
   const total = effect => events.filter(event => event.effect === effect).reduce((sum, event) => sum + event.monthly_usd, 0);
